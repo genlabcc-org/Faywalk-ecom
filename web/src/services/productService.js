@@ -44,7 +44,36 @@ export const productService = {
   },
 
   /**
-   * Sorts a list of subcategories by sort_order (and localStorage fallback).
+   * Extracts the persisted sort order from a category/subcategory row.
+   * Reads `#order=<n>` from `image_url` first (works even if the DB table
+   * does not have a dedicated `sort_order` column), then falls back to `row.sort_order`.
+   */
+  extractSortOrder(row) {
+    if (!row || typeof row !== 'object') return null;
+    if (typeof row.image_url === 'string') {
+      const match = row.image_url.match(/#order=(\d+)/);
+      if (match) return Number(match[1]);
+    }
+    if (row.sort_order != null && row.sort_order !== '' && !isNaN(Number(row.sort_order))) {
+      return Number(row.sort_order);
+    }
+    return null;
+  },
+
+  stripOrderHash(url) {
+    if (!url || typeof url !== 'string') return url;
+    return url.replace(/#order=\d+/g, '');
+  },
+
+  withOrderHash(url, index) {
+    if (!url || typeof url !== 'string') return url;
+    const base = this.stripOrderHash(url);
+    return `${base}#order=${index}`;
+  },
+
+  /**
+   * Sorts a list of subcategories by DB order (`#order=` on image_url or `sort_order`),
+   * then localStorage fallback, then subcategory_id.
    * @param {any[]} list
    * @param {string|number|null} parentId
    * @returns {any[]}
@@ -67,9 +96,24 @@ export const productService = {
       }
     } catch {}
 
-    return [...list].sort((a, b) => {
-      const orderA = a.sort_order != null ? Number(a.sort_order) : null;
-      const orderB = b.sort_order != null ? Number(b.sort_order) : null;
+    const normalized = list.map((item) => {
+      const extracted = this.extractSortOrder(item);
+      return extracted !== null ? { ...item, sort_order: extracted } : item;
+    });
+
+    const anyHasDbOrder = normalized.some((item) => {
+      if (typeof item?.image_url === 'string' && /#order=\d+/.test(item.image_url)) return true;
+      return item?.sort_order != null && Number(item.sort_order) > 0;
+    });
+
+    return [...normalized].sort((a, b) => {
+      const orderA = this.extractSortOrder(a);
+      const orderB = this.extractSortOrder(b);
+      if (anyHasDbOrder && (orderA !== null || orderB !== null) && orderA !== orderB) {
+        if (orderA === null) return 1;
+        if (orderB === null) return -1;
+        return orderA - orderB;
+      }
       if (orderA !== null && orderB !== null && orderA !== orderB) {
         return orderA - orderB;
       }
@@ -99,9 +143,14 @@ export const productService = {
         if (raw) savedOrderIds = JSON.parse(raw).map(String);
       } catch {}
 
-      return [...list].sort((a, b) => {
-        const orderA = a.sort_order != null ? Number(a.sort_order) : null;
-        const orderB = b.sort_order != null ? Number(b.sort_order) : null;
+      const normalized = list.map((item) => {
+        const extracted = this.extractSortOrder(item);
+        return extracted !== null ? { ...item, sort_order: extracted } : item;
+      });
+
+      return [...normalized].sort((a, b) => {
+        const orderA = this.extractSortOrder(a);
+        const orderB = this.extractSortOrder(b);
         if (orderA !== null && orderB !== null && orderA !== orderB) {
           return orderA - orderB;
         }
@@ -193,6 +242,8 @@ export const productService = {
 
   /**
    * Updates sort_order for all subcategories in the provided order.
+   * Persists both `sort_order` (when column exists) AND `#order=<index>` on `image_url`
+   * so the arrangement is synced across all devices via Supabase DB.
    * @param {any[]} orderedSubcategories
    * @param {string|number|null} parentId
    */
@@ -215,11 +266,43 @@ export const productService = {
       orderedSubcategories.map(async (sub, index) => {
         const subId = sub.subcategory_id ?? sub.id;
         if (subId == null) return;
+
+        let currentImg = sub.image_url;
+        if (!currentImg) {
+          try {
+            const { data: row } = await supabase
+              .from('subcategories')
+              .select('image_url')
+              .eq('subcategory_id', subId)
+              .maybeSingle();
+            currentImg = row?.image_url || null;
+          } catch {}
+        }
+        const imgWithOrder = currentImg ? this.withOrderHash(currentImg, index) : null;
+
+        // 1. Try updating both sort_order and image_url
+        const fullUpdate = imgWithOrder
+          ? { sort_order: index, image_url: imgWithOrder }
+          : { sort_order: index };
+
         const { error } = await supabase
           .from('subcategories')
-          .update({ sort_order: index })
+          .update(fullUpdate)
           .eq('subcategory_id', subId);
-        if (error) {
+
+        // 2. If sort_order column does not exist on live DB, persist order via image_url hash
+        if (error && imgWithOrder) {
+          const { error: imgErr } = await supabase
+            .from('subcategories')
+            .update({ image_url: imgWithOrder })
+            .eq('subcategory_id', subId);
+          if (imgErr) {
+            await supabase
+              .from('subcategories')
+              .update({ image_url: imgWithOrder })
+              .eq('id', subId);
+          }
+        } else if (error) {
           await supabase
             .from('subcategories')
             .update({ sort_order: index })
@@ -243,11 +326,22 @@ export const productService = {
       orderedCategories.map(async (cat, index) => {
         const catId = cat.category_id ?? cat.id;
         if (catId == null) return;
+        const rawImg = cat.image_url || cat.categoryImage || null;
+        const imgWithOrder = rawImg ? this.withOrderHash(rawImg, index) : null;
+        const fullUpdate = imgWithOrder
+          ? { sort_order: index, image_url: imgWithOrder }
+          : { sort_order: index };
+
         const { error } = await supabase
           .from('categories')
-          .update({ sort_order: index })
+          .update(fullUpdate)
           .eq('category_id', catId);
-        if (error) {
+        if (error && imgWithOrder) {
+          await supabase
+            .from('categories')
+            .update({ image_url: imgWithOrder })
+            .eq('category_id', catId);
+        } else if (error) {
           await supabase
             .from('categories')
             .update({ sort_order: index })
@@ -672,16 +766,24 @@ export const productService = {
       console.warn("Could not fetch existing category image:", e);
     }
 
+    const nextCategoryData = { ...categoryData };
+    if (existingImageUrl && nextCategoryData.image_url) {
+      const existingOrder = this.extractSortOrder({ image_url: existingImageUrl });
+      if (existingOrder !== null && !/#order=\d+/.test(nextCategoryData.image_url)) {
+        nextCategoryData.image_url = this.withOrderHash(nextCategoryData.image_url, existingOrder);
+      }
+    }
+
     let { data, error } = await supabase
       .from('categories')
-      .update(categoryData)
+      .update(nextCategoryData)
       .eq('category_id', categoryId)
       .select();
 
     if (error || !data || data.length === 0) {
       const res = await supabase
         .from('categories')
-        .update(categoryData)
+        .update(nextCategoryData)
         .eq('id', categoryId)
         .select();
       if (!res.error && res.data && res.data.length > 0) {
@@ -692,11 +794,13 @@ export const productService = {
 
     if (error) throw error;
 
-    // Old image replaced or removed in this edit is deleted from R2
+    // Old image replaced or removed in this edit is deleted from R2 (ignore #order=<n> suffix differences)
     const saved = data?.[0];
-    const newImageUrl = saved ? saved.image_url : categoryData.image_url;
-    if (existingImageUrl && existingImageUrl !== newImageUrl) {
-      await this.deleteR2Images([existingImageUrl]);
+    const newImageUrl = saved ? saved.image_url : nextCategoryData.image_url;
+    const cleanExistingUrl = this.stripOrderHash(existingImageUrl);
+    const cleanNewUrl = this.stripOrderHash(newImageUrl);
+    if (cleanExistingUrl && cleanExistingUrl !== cleanNewUrl) {
+      await this.deleteR2Images([cleanExistingUrl]);
     }
     return data;
   },
@@ -1014,18 +1118,29 @@ export const productService = {
       console.warn("Could not fetch existing subcategory image:", e);
     }
 
+    // Preserve any existing #order=<n> suffix on image_url when editing a subcategory
+    const nextPayload = { ...payload };
+    if (existingImageUrl && nextPayload.image_url) {
+      const existingOrder = this.extractSortOrder({ image_url: existingImageUrl });
+      if (existingOrder !== null && !/#order=\d+/.test(nextPayload.image_url)) {
+        nextPayload.image_url = this.withOrderHash(nextPayload.image_url, existingOrder);
+      }
+    }
+
     const { data, error } = await supabase
       .from("subcategories")
-      .update(payload)
+      .update(nextPayload)
       .eq("subcategory_id", id)
       .select()
       .single();
 
     if (error) throw error;
 
-    // Old image replaced or removed in this edit is deleted from R2
-    if (data && existingImageUrl && existingImageUrl !== data.image_url) {
-      await this.deleteR2Images([existingImageUrl]);
+    // Old image replaced or removed in this edit is deleted from R2 (ignore #order=<n> suffix differences)
+    const cleanExistingUrl = this.stripOrderHash(existingImageUrl);
+    const cleanNewUrl = this.stripOrderHash(data?.image_url);
+    if (data && cleanExistingUrl && cleanExistingUrl !== cleanNewUrl) {
+      await this.deleteR2Images([cleanExistingUrl]);
     }
     return data;
   },
