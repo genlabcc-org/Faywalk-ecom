@@ -14,6 +14,7 @@ export default function SignupPage() {
   const [toast, setToast] = useState({ message: "", type: "" });
   const navigate = useNavigate();
   const location = useLocation();
+  const redirectTo = location.state?.redirectTo || "";
 
   const showToast = (message, type = "info") => {
     setToast({ message: "", type: "" });
@@ -26,7 +27,7 @@ export default function SignupPage() {
     try {
       await authService.signInWithGoogleFirebase();
       showToast("Google login successful!", "success");
-      setTimeout(() => navigate("/profile"), 1000);
+      setTimeout(() => navigate(redirectTo || "/profile"), 1000);
     } catch (error) {
       console.error("Google login error:", error);
       if (error?.code === "auth/popup-closed-by-user") {
@@ -68,12 +69,12 @@ export default function SignupPage() {
         // Existing user → send OTP directly
         await authService.signInWithOtp(trimmedEmail);
         showToast("OTP sent! Check your email.", "success");
-        setTimeout(() => navigate("/account/otp-verify", { state: { email: trimmedEmail } }), 1200);
+        setTimeout(() => navigate("/account/otp-verify", { state: { email: trimmedEmail, redirectTo: redirectTo || "/" } }), 1200);
       } else {
         // New user → send OTP with create
         await authService.signInWithOtp(trimmedEmail, { shouldCreateUser: true });
         showToast("OTP sent to email!", "success");
-        setTimeout(() => navigate("/account/otp-verify", { state: { email: trimmedEmail } }), 1200);
+        setTimeout(() => navigate("/account/otp-verify", { state: { email: trimmedEmail, redirectTo: redirectTo || "/" } }), 1200);
       }
     } catch (error) {
       const rawMsg = error?.message || "";
@@ -161,7 +162,7 @@ export default function SignupPage() {
           </button>
 
           <p className="jewelry-signup-text">
-            Already have an account? <a href="/account/login">Sign In</a>
+            Already have an account? <Link to="/account/login" state={{ redirectTo }}>Sign In</Link>
           </p>
         </div>
       </div>

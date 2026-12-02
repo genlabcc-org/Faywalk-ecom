@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { authService } from "../services/authService";
 import { useAdmin } from "../hooks/useAdmin";
 import { useStore } from "../hooks/useStore";
@@ -45,6 +45,11 @@ const LoginDropdown = () => {
   const [loggingOut, setLoggingOut] = useState(false);
   const ref = useRef(null);
   const navigate = useNavigate();
+  const location = useLocation();
+  const authLinkState =
+    location.pathname === "/checkout" || location.pathname === "/cart"
+      ? { redirectTo: location.pathname }
+      : undefined;
 
   const user = useStore((s) => s.user);
   const isAdmin = useStore((s) => s.isAdmin);
@@ -140,9 +145,9 @@ const LoginDropdown = () => {
               </>
             ) : (
               <>
-                <Link to="/account/login" onClick={() => setOpen(false)}>Login</Link>
+                <Link to="/account/login" state={authLinkState} onClick={() => setOpen(false)}>Login</Link>
                 <hr />
-                <Link to="/account/signup" onClick={() => setOpen(false)}>
+                <Link to="/account/signup" state={authLinkState} onClick={() => setOpen(false)}>
                   New Customer? <span>Sign Up</span>
                 </Link>
               </>

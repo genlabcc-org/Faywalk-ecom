@@ -115,6 +115,17 @@ export default function CheckoutPage() {
   const [errors, setErrors] = useState({});
   const [toast, setToast] = useState({ message: "", type: "" });
   const [userId, setUserId] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  // Inline checkout login states (shown only when guest reaches checkout)
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginStep, setLoginStep] = useState("email"); // "email" | "otp"
+  const [loginOtp, setLoginOtp] = useState(["", "", "", "", "", ""]);
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [loginGoogleLoading, setLoginGoogleLoading] = useState(false);
+  const [loginResending, setLoginResending] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const otpInputRefs = useRef([]);
 
   // Layout states
   const [paymentMethod, setPaymentMethod] = useState('RAZORPAY');
@@ -137,6 +148,8 @@ export default function CheckoutPage() {
   const isCODAvailable = pincodeServiceable !== false && codServiceable;
 
   const categories = useStore((state) => state.categories);
+  const storeUser = useStore((state) => state.user);
+  const sessionLoading = useStore((state) => state.sessionLoading);
 
   const handleNavClick = (link) => {
     navigate(getNavPath(link, categories));
@@ -177,15 +190,44 @@ export default function CheckoutPage() {
 
   // fetch userId and addresses on mount
   useEffect(() => {
-    authService.getSession().then((session) => {
-      if (session) {
-        setUserId(session.user.id);
-        const emailVal = session.user.email || "";
+    let mounted = true;
+    authService.getSession()
+      .then((session) => {
+        if (!mounted) return;
+        if (session?.user) {
+          setUserId(session.user.id);
+          const emailVal = session.user.email || "";
+          setForm(f => ({ ...f, email: emailVal }));
+          fetchAddresses(emailVal);
+        }
+      })
+      .catch((err) => {
+        console.warn("Error checking checkout session:", err);
+      })
+      .finally(() => {
+        if (mounted) setAuthChecked(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Keep CheckoutPage synced whenever user signs in or out (e.g. inline login or header)
+  useEffect(() => {
+    if (storeUser?.id) {
+      setAuthChecked(true);
+      if (storeUser.id !== userId) {
+        setUserId(storeUser.id);
+        const emailVal = storeUser.email || "";
         setForm(f => ({ ...f, email: emailVal }));
         fetchAddresses(emailVal);
       }
-    });
-  }, []);
+    } else if (!sessionLoading && authChecked) {
+      setUserId(null);
+      setAddresses([]);
+      setSelectedId(null);
+    }
+  }, [storeUser, sessionLoading]);
 
   // If selectedId is null and user has addresses, pick the first address by default
   useEffect(() => {
@@ -246,6 +288,164 @@ export default function CheckoutPage() {
   const showToast = (message, type = "success") => {
     setToast({ message: "", type: "" });
     setTimeout(() => setToast({ message, type }), 10);
+  };
+
+  // ── Inline Checkout Auth Handlers (Only asked on Checkout when guest) ──
+  const handleCheckoutAuthSuccess = async () => {
+    try {
+      const session = await authService.getSession();
+      if (session?.user) {
+        setUserId(session.user.id);
+        setAuthChecked(true);
+        const emailVal = session.user.email || "";
+        setForm((f) => ({ ...f, email: emailVal }));
+        fetchAddresses(emailVal);
+      }
+    } catch (e) {
+      console.warn("Session refresh after checkout login failed:", e);
+    }
+    setLoginStep("email");
+    setLoginOtp(["", "", "", "", "", ""]);
+    setLoginError("");
+  };
+
+  const handleCheckoutSendOtp = async () => {
+    if (loginLoading || loginGoogleLoading) return;
+    const trimmedEmail = loginEmail.trim();
+    if (!trimmedEmail) {
+      const msg = "Please enter your email.";
+      setLoginError(msg);
+      showToast(msg, "error");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      const msg = "Please enter a valid email";
+      setLoginError(msg);
+      showToast(msg, "error");
+      return;
+    }
+
+    setLoginError("");
+    setLoginLoading(true);
+    try {
+      const existingUser = await authService.checkUserExists(trimmedEmail);
+      await authService.signInWithOtp(trimmedEmail, {
+        shouldCreateUser: !existingUser,
+      });
+      setLoginStep("otp");
+      setLoginOtp(["", "", "", "", "", ""]);
+      showToast("OTP sent to your email!", "success");
+      setTimeout(() => otpInputRefs.current[0]?.focus(), 50);
+    } catch (error) {
+      const rawMsg = error?.message || "";
+      const friendlyMsg = /unable to validate email|invalid format|invalid email|valid email/i.test(rawMsg)
+        ? "Please enter a valid email"
+        : (rawMsg || "Failed to send OTP. Please try again.");
+      setLoginError(friendlyMsg);
+      showToast(friendlyMsg, "error");
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleCheckoutOtpChange = (index, value) => {
+    const digit = value.replace(/\D/g, "").slice(-1);
+    const nextOtp = [...loginOtp];
+    nextOtp[index] = digit;
+    setLoginOtp(nextOtp);
+    if (loginError) setLoginError("");
+    if (digit && index < 5) {
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleCheckoutOtpKeyDown = (index, e) => {
+    if (e.key === "Backspace" && !loginOtp[index] && index > 0) {
+      otpInputRefs.current[index - 1]?.focus();
+    } else if (e.key === "Enter" && !loginLoading) {
+      e.preventDefault();
+      handleCheckoutVerifyOtp();
+    }
+  };
+
+  const handleCheckoutOtpPaste = (e) => {
+    e.preventDefault();
+    const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+    const nextOtp = ["", "", "", "", "", ""];
+    pasted.split("").forEach((ch, idx) => {
+      nextOtp[idx] = ch;
+    });
+    setLoginOtp(nextOtp);
+    if (loginError) setLoginError("");
+    otpInputRefs.current[Math.min(pasted.length, 5)]?.focus();
+  };
+
+  const handleCheckoutVerifyOtp = async () => {
+    if (loginLoading || loginGoogleLoading) return;
+    const code = loginOtp.join("");
+    if (code.length < 6) {
+      const msg = "Please enter all 6 digits.";
+      setLoginError(msg);
+      showToast(msg, "error");
+      return;
+    }
+
+    setLoginError("");
+    setLoginLoading(true);
+    try {
+      await authService.verifyOtp(loginEmail.trim(), code, "email");
+      showToast("Login successful! You can now complete your order.", "success");
+      await handleCheckoutAuthSuccess();
+    } catch (error) {
+      const rawMsg = error?.message || "";
+      const friendlyMsg = /token|otp|expired|invalid/i.test(rawMsg)
+        ? "Invalid OTP. Please check and try again."
+        : (rawMsg || "Invalid OTP. Please try again.");
+      setLoginError(friendlyMsg);
+      showToast(friendlyMsg, "error");
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleCheckoutResendOtp = async () => {
+    if (loginResending || loginLoading) return;
+    setLoginResending(true);
+    setLoginError("");
+    setLoginOtp(["", "", "", "", "", ""]);
+    otpInputRefs.current[0]?.focus();
+    try {
+      await authService.signInWithOtp(loginEmail.trim());
+      showToast("OTP resent to your email!", "success");
+    } catch (error) {
+      const msg = error?.message || "Failed to resend OTP.";
+      setLoginError(msg);
+      showToast(msg, "error");
+    } finally {
+      setLoginResending(false);
+    }
+  };
+
+  const handleCheckoutGoogleLogin = async () => {
+    if (loginLoading || loginGoogleLoading) return;
+    setLoginError("");
+    setLoginGoogleLoading(true);
+    try {
+      await authService.signInWithGoogleFirebase();
+      showToast("Google login successful!", "success");
+      await handleCheckoutAuthSuccess();
+    } catch (error) {
+      console.error("Google checkout login error:", error);
+      if (error?.code === "auth/popup-closed-by-user") {
+        setLoginGoogleLoading(false);
+        return;
+      }
+      const msg = error?.message || "Failed to sign in with Google.";
+      setLoginError(msg);
+      showToast(msg, "error");
+    } finally {
+      setLoginGoogleLoading(false);
+    }
   };
 
   const handleChange = (e) => {
@@ -777,11 +977,30 @@ export default function CheckoutPage() {
     try {
       const session = await authService.getSession();
       const token = session?.access_token;
-      if (!token) {
-        showToast("You must be logged in to place an order.", "error");
+      const activeUserId = session?.user?.id || userId;
+      if (!token || !activeUserId) {
+        showToast("Please log in to place your order.", "error");
         setIsProcessingPayment(false);
         return;
       }
+
+      const clearOrderedCartItems = async () => {
+        if (checkoutProduct) return;
+        const removeFromCart = useStore.getState().removeFromCart;
+        const currentCart = useStore.getState().cartItems || [];
+        for (const item of checkoutItems) {
+          const matchedCartRow =
+            currentCart.find((c) => String(c.id) === String(item.id)) ||
+            currentCart.find((c) =>
+              String(c.productId || c.product_id || c.id) === String(item.productId || item.product_id || item.id) &&
+              String(c.size || "").trim().toLowerCase() === String(item.size || "").trim().toLowerCase() &&
+              String(c.color || "").trim().toLowerCase() === String(item.color || "").trim().toLowerCase()
+            );
+          if (matchedCartRow) {
+            await removeFromCart(matchedCartRow.id);
+          }
+        }
+      };
 
       if (paymentMethod === "COD") {
         const mainItem = checkoutItems[0];
@@ -789,7 +1008,7 @@ export default function CheckoutPage() {
         const { data, error } = await supabase
           .from("orders")
           .insert({
-            user_id: userId,
+            user_id: activeUserId,
             address_id: addressId ? Number(addressId) : null,
             item_name: checkoutItems.length > 1
               ? `${mainItem.name} + ${checkoutItems.length - 1} other(s)`
@@ -835,7 +1054,7 @@ export default function CheckoutPage() {
           couponService.recordCouponUsage({
             couponId: appliedDiscount.couponId,
             couponCode: appliedDiscount.code,
-            userId: userId,
+            userId: activeUserId,
             orderId: generatedOrderId,
           });
         }
@@ -871,12 +1090,7 @@ export default function CheckoutPage() {
           shippingFee: shippingFee,
         });
 
-        if (!checkoutProduct) {
-          const removeFromCart = useStore.getState().removeFromCart;
-          for (const item of checkoutItems) {
-            await removeFromCart(item.id);
-          }
-        }
+        await clearOrderedCartItems();
 
         clearCheckoutStorage();
         showToast("Order placed successfully via Cash on Delivery!", "success");
@@ -928,8 +1142,8 @@ export default function CheckoutPage() {
         const { data: profile } = await supabase
           .from("users")
           .select("name, phone")
-          .eq("id", userId)
-          .single();
+          .eq("id", activeUserId)
+          .maybeSingle();
 
         const razorpayKey = orderData?.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID || "rzp_live_TvB9CJgIVtWfIC";
 
@@ -948,18 +1162,13 @@ export default function CheckoutPage() {
               // Order verification, "Paid" status update, iCarry courier booking,
               // and customer email notifications are handled reliably and securely
               // via the server-side Razorpay webhook.
-              if (!checkoutProduct) {
-                const removeFromCart = useStore.getState().removeFromCart;
-                for (const item of checkoutItems) {
-                  await removeFromCart(item.id);
-                }
-              }
+              await clearOrderedCartItems();
 
               if (appliedDiscount) {
                 couponService.recordCouponUsage({
                   couponId: appliedDiscount.couponId,
                   couponCode: appliedDiscount.code,
-                  userId: userId,
+                  userId: activeUserId,
                   orderId: orderData?.orderId,
                 });
               }
@@ -1109,7 +1318,160 @@ export default function CheckoutPage() {
                 </div>
               )}
 
-              {/* Form */}
+              {/* Auth Gate on Checkout: Ask for Login ONLY here when guest is not logged in */}
+              {!authChecked ? (
+                <div className="checkout-login-card checkout-login-loading">
+                  <span className="checkout-btn-spinner checkout-btn-spinner--dark" />
+                  <span>Checking your account...</span>
+                </div>
+              ) : !userId ? (
+                <div className="checkout-login-card">
+                  <div className="checkout-login-header">
+                    <div className="checkout-login-icon" aria-hidden="true">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                        <circle cx="12" cy="7" r="4" />
+                      </svg>
+                    </div>
+                    <div>
+                      <h2 className="checkout-login-title">Login to Continue</h2>
+                      <p className="checkout-login-subtitle">
+                        Please sign in or verify your email to enter your delivery address and place your order.
+                      </p>
+                    </div>
+                  </div>
+
+                  {loginStep === "email" ? (
+                    <div className="checkout-login-form">
+                      <label className="checkout-login-label" htmlFor="checkout-login-email">
+                        Email Address
+                      </label>
+                      <input
+                        id="checkout-login-email"
+                        type="email"
+                        className={`checkout-styled-input${loginError ? " error" : ""}`}
+                        placeholder="Enter your email address"
+                        value={loginEmail}
+                        onChange={(e) => {
+                          setLoginEmail(e.target.value);
+                          if (loginError) setLoginError("");
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !loginLoading) {
+                            e.preventDefault();
+                            handleCheckoutSendOtp();
+                          }
+                        }}
+                        maxLength={64}
+                        disabled={loginLoading || loginGoogleLoading}
+                      />
+                      {loginError && <span className="checkout-err-msg">{loginError}</span>}
+
+                      <button
+                        type="button"
+                        className="checkout-primary-pay-btn checkout-login-submit-btn"
+                        onClick={handleCheckoutSendOtp}
+                        disabled={loginLoading || loginGoogleLoading}
+                      >
+                        {loginLoading ? (
+                          <>
+                            <span className="checkout-btn-spinner" />
+                            Sending OTP...
+                          </>
+                        ) : (
+                          "Send OTP"
+                        )}
+                      </button>
+
+                      <div className="checkout-login-divider">
+                        <span className="checkout-login-divider-line" />
+                        <span className="checkout-login-divider-text">or</span>
+                        <span className="checkout-login-divider-line" />
+                      </div>
+
+                      <button
+                        type="button"
+                        className="checkout-google-btn"
+                        onClick={handleCheckoutGoogleLogin}
+                        disabled={loginLoading || loginGoogleLoading}
+                      >
+                        <svg className="checkout-google-icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                          <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                          <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                          <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05" />
+                          <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
+                        </svg>
+                        {loginGoogleLoading ? "Signing in..." : "Continue with Google"}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="checkout-login-form">
+                      <p className="checkout-otp-sent-note">
+                        Enter the 6-digit code sent to <strong>{loginEmail.trim()}</strong>
+                      </p>
+
+                      <div className="checkout-otp-boxes">
+                        {loginOtp.map((digit, index) => (
+                          <input
+                            key={index}
+                            ref={(el) => (otpInputRefs.current[index] = el)}
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={1}
+                            className={`checkout-otp-box${loginError ? " error" : ""}`}
+                            value={digit}
+                            onChange={(e) => handleCheckoutOtpChange(index, e.target.value)}
+                            onKeyDown={(e) => handleCheckoutOtpKeyDown(index, e)}
+                            onPaste={handleCheckoutOtpPaste}
+                            disabled={loginLoading}
+                          />
+                        ))}
+                      </div>
+                      {loginError && <span className="checkout-err-msg">{loginError}</span>}
+
+                      <button
+                        type="button"
+                        className="checkout-primary-pay-btn checkout-login-submit-btn"
+                        onClick={handleCheckoutVerifyOtp}
+                        disabled={loginLoading}
+                      >
+                        {loginLoading ? (
+                          <>
+                            <span className="checkout-btn-spinner" />
+                            Verifying...
+                          </>
+                        ) : (
+                          "Verify & Continue"
+                        )}
+                      </button>
+
+                      <div className="checkout-otp-actions">
+                        <button
+                          type="button"
+                          className="checkout-otp-link-btn"
+                          onClick={() => {
+                            setLoginStep("email");
+                            setLoginOtp(["", "", "", "", "", ""]);
+                            setLoginError("");
+                          }}
+                          disabled={loginLoading || loginResending}
+                        >
+                          Change Email
+                        </button>
+                        <button
+                          type="button"
+                          className="checkout-otp-link-btn"
+                          onClick={handleCheckoutResendOtp}
+                          disabled={loginLoading || loginResending}
+                        >
+                          {loginResending ? "Resending..." : "Resend OTP"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+              /* Form */
               <form onSubmit={handleCheckoutSubmit} className="checkout-form-container" id="checkout-order-form">
 
                 {/* Choose Delivery Address Section */}
@@ -1423,6 +1785,7 @@ export default function CheckoutPage() {
                 </div>
 
               </form>
+              )}
             </div>
 
             {/* RIGHT COLUMN: Billing Summary Box */}

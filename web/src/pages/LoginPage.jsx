@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
 import { authService } from "../services/authService";
 import "./LoginPage.css";
 import Toast from "../components/Toast";
@@ -15,6 +14,8 @@ export default function LoginPage() {
 
   const [toast, setToast] = useState({ message: "", type: "" });
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTo = location.state?.redirectTo || "/";
 
   const showToast = (message, type = "info") => {
     setToast({ message: "", type: "" });
@@ -27,7 +28,7 @@ export default function LoginPage() {
     try {
       await authService.signInWithGoogleFirebase();
       showToast("Google login successful!", "success");
-      setTimeout(() => navigate("/"), 1000);
+      setTimeout(() => navigate(redirectTo), 1000);
     } catch (error) {
       console.error("Google login error:", error);
       if (error?.code === "auth/popup-closed-by-user") {
@@ -73,7 +74,7 @@ export default function LoginPage() {
 
       // User exists → OTP sent → redirect to verify
       showToast("OTP sent to email!", "success");
-      setTimeout(() => navigate("/account/otp-verify", { state: { email: trimmedEmail } }), 1200);
+      setTimeout(() => navigate("/account/otp-verify", { state: { email: trimmedEmail, redirectTo } }), 1200);
     } catch (error) {
       const rawMsg = error?.message || "";
       const isInvalidEmail = /unable to validate email|invalid format|invalid email|valid email/i.test(rawMsg);
@@ -141,7 +142,7 @@ export default function LoginPage() {
             <p className="jewelry-error-text">
               {errorMsg}{" "}
               {errorMsg.includes("sign up") && (
-                <Link to="/account/signup" state={{ email: email.trim() }} className="jewelry-error-link">
+                <Link to="/account/signup" state={{ email: email.trim(), redirectTo }} className="jewelry-error-link">
                   Sign Up
                 </Link>
               )}
@@ -190,7 +191,7 @@ export default function LoginPage() {
           {/* Sign up link */}
           <p className="jewelry-signup-text">
             Don't have an account?{" "}
-            <Link to="/account/signup" state={{ email: email.trim() }}>Sign Up</Link>
+            <Link to="/account/signup" state={{ email: email.trim(), redirectTo }}>Sign Up</Link>
           </p>
 
         </div>

@@ -15,6 +15,7 @@ export default function OtpVerifyPage() {
 
   const location = useLocation();         
   const email = location.state?.email;
+  const redirectTo = location.state?.redirectTo || "/";
   const navigate = useNavigate();
 
   const showToast = (message, type = "info") => {
@@ -63,7 +64,7 @@ export default function OtpVerifyPage() {
     try {
       await authService.verifyOtp(email, code, "email");
       showToast("Login successful!", "success");
-      setTimeout(() => navigate("/"), 1200);
+      setTimeout(() => navigate(redirectTo), 1200);
     } catch (error) {
       const rawMsg = error?.message || "";
       const friendlyMsg = /token|otp|expired|invalid/i.test(rawMsg)

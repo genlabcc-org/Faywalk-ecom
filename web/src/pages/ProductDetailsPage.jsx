@@ -1052,11 +1052,6 @@ export default function ProductDetailsPage({ onBack = () => window.history.back(
     if (!validateOptionsSelection()) {
       return;
     }
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) {
-      navigate("/account/signup");
-      return;
-    }
     if (!canAddToCart) return;
 
     if (selectedProduct) {
@@ -1086,11 +1081,6 @@ export default function ProductDetailsPage({ onBack = () => window.history.back(
 
   const handleBuyNow = useCallback(async () => {
     if (!validateOptionsSelection()) {
-      return;
-    }
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) {
-      navigate("/account/signup");
       return;
     }
     if (!canAddToCart) return;
