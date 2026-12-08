@@ -173,6 +173,8 @@ img:not(.logo-img):not(.header-logo-img):not(.search-icon) {
 
 .header-logo-img,
 .logo-img,
-.fw-logo-img {
+.fw-logo-img,
+.fw-developed-by-logo,
+.about-top-logo {
   border-radius: 0 !important;
 }

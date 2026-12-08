@@ -103,6 +103,25 @@ const SiteFooter = () => {
       <div className="fw-giant-watermark" aria-hidden="true">
         FAYWALKVIBEE
       </div>
+
+      {/* Developed By Credit */}
+      <div className="fw-developed-by">
+        <span className="fw-developed-by-text">Developed by</span>
+        <a
+          href="https://genlab.cc"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="fw-developed-by-link"
+          aria-label="GenLab"
+        >
+          <img
+            src="/GenLab%20Black%20Logo.png"
+            alt="GenLab"
+            className="fw-developed-by-logo"
+            loading="lazy"
+          />
+        </a>
+      </div>
     </footer>
   );
 };
