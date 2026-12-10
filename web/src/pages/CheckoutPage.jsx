@@ -111,7 +111,15 @@ const emptyForm = {
 export default function CheckoutPage() {
   const [addresses, setAddresses] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
-  const [form, setForm] = useState(emptyForm);
+  const [form, setForm] = useState(() => {
+    try {
+      const savedDraft = sessionStorage.getItem("faywalk_checkout_draft_form");
+      if (savedDraft) {
+        return { ...emptyForm, ...JSON.parse(savedDraft) };
+      }
+    } catch { }
+    return emptyForm;
+  });
   const [errors, setErrors] = useState({});
   const [toast, setToast] = useState({ message: "", type: "" });
   const [userId, setUserId] = useState(null);
@@ -178,7 +186,7 @@ export default function CheckoutPage() {
     }
   };
 
-  // Check auth session on mount — redirect to existing Login page if not logged in
+  // Check auth session on mount — allow non-logged-in users to view Checkout
   useEffect(() => {
     let mounted = true;
     authService.getSession()
@@ -189,31 +197,35 @@ export default function CheckoutPage() {
           const emailVal = session.user.email || "";
           setForm(f => ({ ...f, email: emailVal }));
           fetchAddresses(emailVal);
-          setAuthChecked(true);
-        } else {
-          navigate("/account/login", { replace: true, state: { redirectTo: "/checkout" } });
         }
       })
       .catch((err) => {
         console.warn("Error checking checkout session:", err);
-        if (mounted) {
-          navigate("/account/login", { replace: true, state: { redirectTo: "/checkout" } });
-        }
+      })
+      .finally(() => {
+        if (mounted) setAuthChecked(true);
       });
     return () => {
       mounted = false;
     };
-  }, [navigate]);
+  }, []);
 
-  // Redirect to login if user signs out while on checkout
+  // Keep Checkout synced if user signs in or signs out
   useEffect(() => {
-    if (!authChecked || sessionLoading || storeUser?.id) return;
-    authService.getSession().then((session) => {
-      if (!session?.user) {
-        navigate("/account/login", { replace: true, state: { redirectTo: "/checkout" } });
+    if (storeUser?.id) {
+      setAuthChecked(true);
+      if (storeUser.id !== userId) {
+        setUserId(storeUser.id);
+        const emailVal = storeUser.email || "";
+        setForm(f => ({ ...f, email: emailVal }));
+        fetchAddresses(emailVal);
       }
-    });
-  }, [authChecked, sessionLoading, storeUser, navigate]);
+    } else if (!sessionLoading && authChecked) {
+      setUserId(null);
+      setAddresses([]);
+      setSelectedId(null);
+    }
+  }, [storeUser, sessionLoading]);
 
   // If selectedId is null and user has addresses, pick the first address by default
   useEffect(() => {
@@ -541,9 +553,17 @@ export default function CheckoutPage() {
     try {
       sessionStorage.removeItem("faywalk_checkout_product");
       sessionStorage.removeItem("faywalk_checkout_selected_items");
+      sessionStorage.removeItem("faywalk_checkout_draft_form");
       localStorage.removeItem("faywalk_checkout_product");
       localStorage.removeItem("faywalk_checkout_selected_items");
     } catch { }
+  };
+
+  const redirectToLoginForCheckout = () => {
+    try {
+      sessionStorage.setItem("faywalk_checkout_draft_form", JSON.stringify(form));
+    } catch { }
+    navigate("/account/login", { state: { redirectTo: "/checkout" } });
   };
 
   // Compute checkout items and totals
@@ -665,6 +685,17 @@ export default function CheckoutPage() {
 
   const handleCheckoutSubmit = async (e) => {
     if (e) e.preventDefault();
+
+    // Require login before payment — redirect to existing Login page and return to checkout after login
+    if (!userId) {
+      const session = await authService.getSession().catch(() => null);
+      if (!session?.user?.id) {
+        showToast("Please login first to continue with payment.", "error");
+        redirectToLoginForCheckout();
+        return;
+      }
+      setUserId(session.user.id);
+    }
 
     // Stock validation
     const outOfStockItem = checkoutItems.find(item => item.isOutOfStock);
@@ -1037,10 +1068,6 @@ export default function CheckoutPage() {
     }
   };
 
-  if (!authChecked || !userId) {
-    return null;
-  }
-
   return (
     <>
       <SEO
@@ -1147,6 +1174,26 @@ export default function CheckoutPage() {
                       </div>
                     );
                   })}
+                </div>
+              )}
+
+              {/* Small Login Prompt on Checkout when guest is not logged in */}
+              {authChecked && !userId && (
+                <div className="checkout-login-notice">
+                  <div className="checkout-login-notice-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                      <circle cx="12" cy="7" r="4" />
+                    </svg>
+                    <span>Please login to place your order.</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="checkout-login-notice-btn"
+                    onClick={redirectToLoginForCheckout}
+                  >
+                    Login
+                  </button>
                 </div>
               )}
 
@@ -1459,6 +1506,8 @@ export default function CheckoutPage() {
                         <span className="checkout-btn-spinner" />
                         Processing...
                       </>
+                    ) : !userId && authChecked ? (
+                      paymentMethod === "COD" ? "Login to Place order" : "Login to Pay now"
                     ) : (paymentMethod === "COD" ? "Place order" : "Pay now")}
                   </button>
                 </div>

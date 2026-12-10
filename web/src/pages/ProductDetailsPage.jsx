@@ -1071,6 +1071,7 @@ export default function ProductDetailsPage({ onBack = () => window.history.back(
         category_id: selectedProduct?.category_id || selectedProduct?.categoryId,
         subcategory: selectedProduct?.subcategory || selectedProduct?.type,
         subcategory_id: selectedProduct?.subcategory_id || selectedProduct?.subcategoryId,
+        sku: displaySku || selectedProduct?.sku || selectedVariant?.sku || '',
         stock: stockCount,
         stockCount: stockCount,
       };
@@ -1085,43 +1086,53 @@ export default function ProductDetailsPage({ onBack = () => window.history.back(
     }
     if (!canAddToCart) return;
 
-    const sizeParam = selectedSize || null;
-    const colorParam = selectedColor || availableColors[0] || null;
+    if (selectedProduct && !isCurrentProductInCart) {
+      const sizeParam = selectedSize || null;
+      const colorParam = selectedColor || availableColors[0] || null;
 
-    const checkoutPayload = {
-      productId: selectedProduct?.productId || selectedProduct?.id || selectedProduct?.product_id,
-      id: selectedProduct?.productId || selectedProduct?.id || selectedProduct?.product_id,
-      name: displayName,
-      price: payPrice,
-      originalPrice: strikePrice,
-      qty: qty,
-      stock: stockCount,
-      stockCount: stockCount,
-      img: dynamicThumbs[0]?.img || selectedVariant?.images?.[0] || displayImage,
-      category: cat,
-      category_id: selectedProduct?.category_id || selectedProduct?.categoryId,
-      subcategory: selectedProduct?.subcategory || selectedProduct?.type,
-      subcategory_id: selectedProduct?.subcategory_id || selectedProduct?.subcategoryId,
-      sku: displaySku || selectedProduct?.sku || selectedVariant?.sku || '',
-      size: sizeParam,
-      color: colorParam,
-    };
-
-    try {
-      sessionStorage.setItem("faywalk_checkout_product", JSON.stringify(checkoutPayload));
-      localStorage.setItem("faywalk_checkout_product", JSON.stringify(checkoutPayload));
-      sessionStorage.removeItem("faywalk_checkout_selected_items");
-      localStorage.removeItem("faywalk_checkout_selected_items");
-    } catch (e) {
-      console.warn("Could not save checkout item to storage", e);
+      const cartProductPayload = {
+        ...selectedProduct,
+        productId: selectedProduct?.productId || selectedProduct?.id || selectedProduct?.product_id,
+        id: selectedProduct?.productId || selectedProduct?.id || selectedProduct?.product_id,
+        name: displayName,
+        price: payPrice,
+        originalPrice: strikePrice,
+        compare_price: strikePrice,
+        image: dynamicThumbs[0]?.img || selectedVariant?.images?.[0] || displayImage,
+        img: dynamicThumbs[0]?.img || selectedVariant?.images?.[0] || displayImage,
+        category: cat,
+        category_id: selectedProduct?.category_id || selectedProduct?.categoryId,
+        subcategory: selectedProduct?.subcategory || selectedProduct?.type,
+        subcategory_id: selectedProduct?.subcategory_id || selectedProduct?.subcategoryId,
+        sku: displaySku || selectedProduct?.sku || selectedVariant?.sku || '',
+        stock: stockCount,
+        stockCount: stockCount,
+      };
+      await addToCart(cartProductPayload, qty, sizeParam, colorParam);
     }
 
-    navigate("/checkout", {
-      state: {
-        product: checkoutPayload
-      }
-    });
-  }, [validateOptionsSelection, displayName, payPrice, strikePrice, qty, dynamicThumbs, selectedVariant, displayImage, cat, displaySku, selectedProduct, selectedSize, selectedColor, canAddToCart, navigate]);
+    navigate("/cart");
+  }, [
+    validateOptionsSelection,
+    canAddToCart,
+    selectedProduct,
+    isCurrentProductInCart,
+    selectedSize,
+    selectedColor,
+    availableColors,
+    displayName,
+    payPrice,
+    strikePrice,
+    dynamicThumbs,
+    selectedVariant,
+    displayImage,
+    cat,
+    displaySku,
+    stockCount,
+    qty,
+    addToCart,
+    navigate,
+  ]);
 
   return (
     <div className="dp-page-root">

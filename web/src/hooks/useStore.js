@@ -593,6 +593,7 @@ export const useStore = create((set, get) => ({
           category_id: product.category_id || null,
           subcategory_id: product.subcategory_id || null,
           subcategory: product.subcategory || product.type || '',
+          sku: product.sku || '',
           qty: initialQty,
           stock: itemStock,
           size: normSize,
