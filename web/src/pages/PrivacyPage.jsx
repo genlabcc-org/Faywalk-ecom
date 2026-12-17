@@ -46,8 +46,8 @@ export default function Privacy() {
             This Privacy Policy explains how Faywalk ("Website", "we", "us", or "our") collects, uses,
             stores, and protects your personal information when you visit, use our services, or make a
             purchase through{' '}
-            <a href="https://www.faywalk.in" className="policy-link" target="_blank" rel="noopener noreferrer">
-              www.faywalk.in
+            <a href="https://www.faywalk.com" className="policy-link" target="_blank" rel="noopener noreferrer">
+              www.faywalk.com
             </a>{' '}
             ("Website").
           </p>
@@ -329,11 +329,14 @@ export default function Privacy() {
               <strong>Faywalk</strong>
               <br />
               Website:{' '}
-              <a href="https://www.faywalk.in" className="policy-link" target="_blank" rel="noopener noreferrer">
-                www.faywalk.in
+              <a href="https://www.faywalk.com" className="policy-link" target="_blank" rel="noopener noreferrer">
+                www.faywalk.com
               </a>
               <br />
-              Email: support@faywalk.in
+              Email:{' '}
+              <a href="mailto:faywalkvibee@gmail.com" className="policy-link">
+                faywalkvibee@gmail.com
+              </a>
               <br />
               Address: 121A, Kottar, Parvathipuram Road, Nagercoil, Tamil Nadu - 629004
             </p>
