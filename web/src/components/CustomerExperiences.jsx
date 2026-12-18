@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { FaTwitter, FaFacebookF, FaInstagram, FaStar } from 'react-icons/fa';
+import { FaStar } from 'react-icons/fa';
 import './CustomerExperiences.css';
 
 const TESTIMONIALS = [
@@ -101,7 +101,11 @@ const RealExperience = () => {
           onTouchEnd={handleTouchEnd}
         >
           {loopItems.map((item, idx) => (
-            <div className="testimonial-card" key={`${item.id}-${idx}`}>
+            <div
+              className="testimonial-card"
+              key={`${item.id}-${idx}`}
+              aria-hidden={idx >= TESTIMONIALS.length ? 'true' : undefined}
+            >
               <div className="testimonial-header">
                 <h3 className="testimonial-author">{item.name}</h3>
               </div>
@@ -126,33 +130,6 @@ const RealExperience = () => {
               <p className="testimonial-card-text">{item.text}</p>
 
               <div className="testimonial-card-footer">
-                <div className="testimonial-socials">
-                  <a
-                    href="#twitter"
-                    aria-label="Twitter"
-                    className="testimonial-social-btn"
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    <FaTwitter />
-                  </a>
-                  <a
-                    href="#facebook"
-                    aria-label="Facebook"
-                    className="testimonial-social-btn"
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    <FaFacebookF />
-                  </a>
-                  <a
-                    href="#instagram"
-                    aria-label="Instagram"
-                    className="testimonial-social-btn"
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    <FaInstagram />
-                  </a>
-                </div>
-
                 <div className="testimonial-rating">
                   <span className="rating-score">{item.rating}</span>
                   <div className="rating-stars">

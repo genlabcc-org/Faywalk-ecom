@@ -59,8 +59,7 @@ const SiteFooter = () => {
           <div className="fw-col fw-nav-col fw-follow-col">
             <h4 className="fw-col-title">Follow</h4>
             <ul className="fw-link-list">
-              <li><a href="https://instagram.com" target="_blank" rel="noopener noreferrer">Instagram</a></li>
-              <li><a href="https://facebook.com" target="_blank" rel="noopener noreferrer">Facebook</a></li>
+              <li><a href="https://www.instagram.com/faywalkvibe/" target="_blank" rel="noopener noreferrer">Instagram</a></li>
               <li><a href="https://wa.me/916379838682" target="_blank" rel="noopener noreferrer">WhatsApp</a></li>
             </ul>
           </div>

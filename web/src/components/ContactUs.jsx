@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FaWhatsapp, FaFacebook, FaInstagram } from 'react-icons/fa';
+import { FaWhatsapp, FaInstagram } from 'react-icons/fa';
 import { emailService } from '../services/emailService';
 import './ContactUs.css';
 
@@ -375,16 +375,7 @@ const ContactUs = () => {
                 <FaWhatsapp />
               </a>
               <a
-                href="https://facebook.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Facebook"
-                className="contactus-social-icon"
-              >
-                <FaFacebook />
-              </a>
-              <a
-                href="https://instagram.com"
+                href="https://www.instagram.com/faywalkvibe/"
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Instagram"
